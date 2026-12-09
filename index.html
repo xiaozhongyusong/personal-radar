@@ -1,0 +1,108 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小钟的个人信息雷达</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 20px;
+  background: #f3f5f9;
+  color: #172033;
+  font-family: system-ui, sans-serif;
+}
+header {
+  background: #172b4d;
+  color: white;
+  padding: 24px;
+  border-radius: 18px;
+}
+h1 { font-size: 26px; margin: 0 0 12px; }
+section {
+  background: white;
+  margin: 14px 0;
+  padding: 18px;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px #00000008;
+}
+summary { font-weight: bold; cursor: pointer; }
+p { line-height: 1.7; }
+small { color: #788599; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📡 个人信息雷达</h1>
+  <div id="date"></div>
+  <p>发现对自己真正有价值的信息</p>
+</header>
+<h2>今日情报目录</h2>
+<div id="news"></div>
+<small id="status">正在读取情报...</small>
+<script>
+document.getElementById("date").textContent =
+  new Date().toLocaleDateString("zh-CN");
+const categories = [
+  "🏫 安徽大学·新闻传播学院",
+  "📊 安徽大学·经济学院",
+  "💼 安徽大学·商学院",
+  "💻 安徽大学·计算机学院",
+  "📢 校园重要通知",
+  "🎁 免费福利与省钱活动",
+  "🚀 合肥科技展与线下活动",
+  "💰 金融与财经资讯",
+  "🎓 考研与升学",
+  "💼 实习与就业机会"
+];
+async function loadNews() {
+  let data = {};
+  let loaded = false;
+  try {
+    const res = await fetch("./news.json", {
+      cache: "no-store"
+    });
+    if (!res.ok) throw new Error("No data");
+    data = await res.json();
+    loaded = true;
+  } catch (error) {}
+  const root = document.getElementById("news");
+  categories.forEach((name, i) => {
+    const items = data.categories?.[i] || [];
+    const section = document.createElement("section");
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = name + " · " + items.length + "条";
+    details.appendChild(summary);
+    if (!items.length) {
+      const p = document.createElement("p");
+      p.textContent = loaded ?
+        "暂无收录情报" : "等待接入自动搜索系统";
+      details.appendChild(p);
+    }
+    items.forEach(item => {
+      const p = document.createElement("p");
+      p.textContent = item.title + " — " + (item.summary || "");
+      details.appendChild(p);
+      if (item.url && /^https?:\/\//i.test(item.url)) {
+        const a = document.createElement("a");
+        a.href = item.url;
+        a.textContent = "查看原文";
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        details.appendChild(a);
+      }
+    });
+    section.appendChild(details);
+    root.appendChild(section);
+  });
+  document.getElementById("status").textContent =
+    loaded ? "情报更新时间：" + (data.updated || "未知")
+           : "自动情报系统尚未配置";
+}
+loadNews();
+</script>
+</body>
+</html>
