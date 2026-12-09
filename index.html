@@ -1,108 +1,18 @@
-
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小钟的个人信息雷达</title>
-<style>
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  padding: 20px;
-  background: #f3f5f9;
-  color: #172033;
-  font-family: system-ui, sans-serif;
-}
-header {
-  background: #172b4d;
-  color: white;
-  padding: 24px;
-  border-radius: 18px;
-}
-h1 { font-size: 26px; margin: 0 0 12px; }
-section {
-  background: white;
-  margin: 14px 0;
-  padding: 18px;
-  border-radius: 14px;
-  box-shadow: 0 3px 12px #00000008;
-}
-summary { font-weight: bold; cursor: pointer; }
-p { line-height: 1.7; }
-small { color: #788599; }
-</style>
-</head>
-<body>
-<header>
-  <h1>📡 个人信息雷达</h1>
-  <div id="date"></div>
-  <p>发现对自己真正有价值的信息</p>
-</header>
-<h2>今日情报目录</h2>
-<div id="news"></div>
-<small id="status">正在读取情报...</small>
-<script>
-document.getElementById("date").textContent =
-  new Date().toLocaleDateString("zh-CN");
-const categories = [
-  "🏫 安徽大学·新闻传播学院",
-  "📊 安徽大学·经济学院",
-  "💼 安徽大学·商学院",
-  "💻 安徽大学·计算机学院",
-  "📢 校园重要通知",
-  "🎁 免费福利与省钱活动",
-  "🚀 合肥科技展与线下活动",
-  "💰 金融与财经资讯",
-  "🎓 考研与升学",
-  "💼 实习与就业机会"
-];
-async function loadNews() {
-  let data = {};
-  let loaded = false;
-  try {
-    const res = await fetch("./news.json", {
-      cache: "no-store"
-    });
-    if (!res.ok) throw new Error("No data");
-    data = await res.json();
-    loaded = true;
-  } catch (error) {}
-  const root = document.getElementById("news");
-  categories.forEach((name, i) => {
-    const items = data.categories?.[i] || [];
-    const section = document.createElement("section");
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = name + " · " + items.length + "条";
-    details.appendChild(summary);
-    if (!items.length) {
-      const p = document.createElement("p");
-      p.textContent = loaded ?
-        "暂无收录情报" : "等待接入自动搜索系统";
-      details.appendChild(p);
-    }
-    items.forEach(item => {
-      const p = document.createElement("p");
-      p.textContent = item.title + " — " + (item.summary || "");
-      details.appendChild(p);
-      if (item.url && /^https?:\/\//i.test(item.url)) {
-        const a = document.createElement("a");
-        a.href = item.url;
-        a.textContent = "查看原文";
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        details.appendChild(a);
-      }
-    });
-    section.appendChild(details);
-    root.appendChild(section);
-  });
-  document.getElementById("status").textContent =
-    loaded ? "情报更新时间：" + (data.updated || "未知")
-           : "自动情报系统尚未配置";
-}
-loadNews();
-</script>
-</body>
-</html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#17375a"><meta name="color-scheme" content="light dark"><link rel="manifest" href="./manifest.json"><link rel="apple-touch-icon" href="./icon-192.png"><title>个人信息雷达</title><style>
+:root{color-scheme:light dark;--bg:#f1f5f8;--panel:#fff;--ink:#142b40;--muted:#526678;--line:#dce5eb;--accent:#165e80;--soft:#e5f1f7;--warn:#875017} @media(prefers-color-scheme:dark){:root{--bg:#101923;--panel:#192735;--ink:#e7edf4;--muted:#a8bbcd;--line:#344757;--accent:#8fd0ef;--soft:#203e50;--warn:#f5c17a}} *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,sans-serif}main{max-width:780px;margin:auto;padding:16px 16px 48px}header{background:#17375a;color:white;padding:24px;border-radius:20px}header h1{font-size:25px;margin:0 0 5px}header p{margin:0;font-size:14px;color:#dce9f5}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.metric{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}.metric strong{display:block;font-size:24px}.muted,small{color:var(--muted);font-size:13px}button,input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:42px}button{cursor:pointer}button[aria-pressed=true]{background:var(--soft);border-color:var(--accent);color:var(--accent);font-weight:650}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent);font-weight:600}.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.toolbar input{flex:1;min-width:130px}.toolbar select{max-width:100%}.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.notice{font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;white-space:pre-line}.warning{color:var(--warn)}h2{font-size:19px;margin:22px 0 10px}.group{background:var(--panel);border:1px solid var(--line);border-radius:13px;margin:10px 0;overflow:hidden}.group>summary{padding:14px 16px;cursor:pointer;font-weight:650}.group>div{padding:0 12px 8px}.item{padding:13px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:8px 0}.item h3{font-size:16px;line-height:1.5;margin:4px 0}.item p{margin:6px 0;font-size:14px;overflow-wrap:anywhere}.item.read h3{color:var(--muted)}.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}.tag{background:var(--soft);color:var(--accent);padding:1px 7px;border-radius:6px}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.controls button{font-size:13px;min-height:34px;padding:4px 9px}.controls a{margin-right:auto;font-size:14px}.empty{font-size:14px;color:var(--muted);padding:12px}.install{margin-top:12px}footer{font-size:13px;color:var(--muted);margin-top:20px}#install[hidden]{display:none}
+</style></head><body><main><header><h1>📡 个人信息雷达</h1><p id="updated">正在读取日报…</p><p>发现值得参与的校园与城市机会</p></header><div class="metrics"><div class="metric"><strong id="total">—</strong><small>本期情报</small></div><div class="metric"><strong id="new">—</strong><small>首次收录</small></div><div class="metric"><strong id="important">—</strong><small>重点机会</small></div></div><div id="notice" class="notice" role="status">加载中…</div><div class="toolbar"><input type="search" id="query" placeholder="搜索标题、摘要、来源" aria-label="搜索情报"><select id="days" aria-label="日报日期"><option>最新日报</option></select><button id="refresh">刷新数据</button></div><div class="tabs" id="tabs"><button data-mode="all" aria-pressed="true">全部</button><button data-mode="new" aria-pressed="false">新增</button><button data-mode="unread" aria-pressed="false">未读</button><button data-mode="saved" aria-pressed="false">收藏</button></div><div id="content"></div><button id="install" class="install" hidden>安装到手机桌面</button><footer>信息来自公开搜索结果，经 AI 初筛；资格、日期和库存请以原文为准。搜索未覆盖的来源不代表没有活动。已读和收藏仅保存于当前浏览器。</footer></main><script>
+'use strict';
+const $=id=>document.getElementById(id), fallbackNames=['新闻传播学院','经济学院','商学院','计算机学院','校园重要通知','免费福利与省钱','科技展与线下活动','金融与财经','考研与升学','实习与就业'];
+let reports=[], current=null, mode='all', saved={}, read={}, offline=false, archiveError=false, installPrompt=null;
+function storageGet(k){try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch{return {}}}function persist(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{$('notice').textContent+='\n本机存储不可用，收藏或已读可能无法保存。'}}
+saved=storageGet('radar-v2-saved');read=storageGet('radar-v2-read');
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+function safeUrl(u){try{const p=new URL(u);return ['http:','https:'].includes(p.protocol)&&!p.username&&!p.password?p.href:''}catch{return ''}}
+function today(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
+function isNew(r){return r.first_seen===current?.day}function flattened(report){return (report?.categories||[]).flatMap((rows,i)=>(Array.isArray(rows)?rows:[]).map(r=>({...r,cat:i,id:r.id||r.url||r.title})))}
+function card(r){const node=el('article',undefined,'item'+(read[r.id]?' read':''));const meta=el('div',undefined,'meta');if(r.priority==='high')meta.append(el('span','重点','tag'));if(isNew(r))meta.append(el('span','新增','tag'));if(r.eligibility==='unknown')meta.append(el('span','资格待核实','warning'));if(r.official)meta.append(el('span','安大域名','tag'));if(r.source)meta.append(el('span',r.source));if(r.published)meta.append(el('span','发布 '+r.published));node.append(meta,el('h3',r.title),el('p',r.summary||''));let dates=[];if(r.deadline)dates.push('截止 '+r.deadline);if(r.event_date)dates.push('活动 '+r.event_date);if(dates.length)node.append(el('p',dates.join(' · ')+(dates.some(s=>s.slice(3)<today())?'（请核实是否已结束）':''),'warning'));if(r.date_evidence){const d=el('details');d.append(el('summary','日期依据','muted'),el('p',r.date_evidence,'muted'));node.append(d)}if(r.eligibility_evidence){const d=el('details');d.append(el('summary','资格依据','muted'),el('p',r.eligibility_evidence,'muted'));node.append(d)}if(r.action)node.append(el('p','建议：'+r.action,'muted'));const controls=el('div',undefined,'controls');const u=safeUrl(r.url);if(u){const a=el('a','查看原文 ↗');a.href=u;a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',()=>{read[r.id]=true;persist('radar-v2-read',read);node.classList.add('read');b.textContent='取消已读'});controls.append(a)}const f=el('button',saved[r.id]?'取消收藏':'☆ 收藏');f.addEventListener('click',()=>{if(saved[r.id])delete saved[r.id];else saved[r.id]=r;persist('radar-v2-saved',saved);if(mode==='saved')render();else f.textContent=saved[r.id]?'取消收藏':'☆ 收藏'});const b=el('button',read[r.id]?'取消已读':'标为已读');b.addEventListener('click',()=>{if(read[r.id])delete read[r.id];else read[r.id]=true;persist('radar-v2-read',read);if(mode==='unread')render();else{node.classList.toggle('read',!!read[r.id]);b.textContent=read[r.id]?'取消已读':'标为已读'}});controls.append(f,b);node.append(controls);return node}
+function render(){if(!current)return;const all=flattened(current),names=current.names||fallbackNames; $('updated').textContent='日报更新：'+(current.updated||'未知');$('total').textContent=all.length;$('new').textContent=all.filter(isNew).length;$('important').textContent=all.filter(r=>r.priority==='high').length;let notices=[];if(offline)notices.push('当前为缓存数据，可能不是最新日报。');if(archiveError)notices.push('历史记录暂时不可用。');if(current.day&&current.day<today())notices.push('正在查看 '+current.day+' 日报；请留意活动是否过期。');const failed=(current.status||[]).reduce((n,s)=>n+(s.failed||0),0);if(failed)notices.push('有 '+failed+' 个搜索请求失败，本期可能不完整；可查看历史日报。');notices.push('先看重点，再按类别浏览；没有收录不等于没有活动。');$('notice').textContent=notices.join('\n');let rows=mode==='saved'?Object.values(saved):all; if(mode==='new')rows=rows.filter(isNew);if(mode==='unread')rows=rows.filter(r=>!read[r.id]);const q=$('query').value.trim().toLowerCase();if(q)rows=rows.filter(r=>[r.title,r.summary,r.source,names[r.cat]].join(' ').toLowerCase().includes(q));const root=$('content');root.replaceChildren();if(mode==='all'&&!q){const top=rows.filter(r=>r.priority==='high').slice(0,5);if(top.length){root.append(el('h2','今日重点'));top.forEach(r=>root.append(card(r)));rows=rows.filter(r=>!top.some(t=>t.id===r.id))}}if(mode==='saved'){root.append(el('h2','我的收藏'));rows.forEach(r=>root.append(card(r)));if(!rows.length)root.append(el('p','暂无符合条件的收藏','empty'));return}root.append(el('h2','分类目录'));names.forEach((name,i)=>{const list=rows.filter(r=>r.cat===i),s=current.status?.[i];if(!list.length&&(q||mode!=='all'))return;const d=el('details',undefined,'group');d.open=!!q||mode!=='all';const count=list.length;d.append(el('summary',name+' · '+count+'条'+(mode==='all'&&!q&&all.some(r=>r.cat===i&&r.priority==='high'&&!rows.some(x=>x.id===r.id))?'（另有重点置顶）':'')+(s?.failed?' · 检索不完整':'')));const body=el('div');if(s)body.append(el('p',`搜索 ${s.ok}/${s.planned} 成功 · 原始结果 ${s.raw} 条`,'muted'));if(!count)body.append(el('p',s?.ok===0?'检索未成功，请查看历史。':'暂无其他符合条件的情报。','empty'));list.forEach(r=>body.append(card(r)));d.append(body);root.append(d)});if(!rows.length&&mode!=='all')root.append(el('p','暂无符合条件的情报','empty'))}
+async function fetchJSON(path){const r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);if(r.headers.get('X-Radar-Offline')==='1')offline=true;return r.json()}
+async function load(){ $('refresh').disabled=true;offline=false;archiveError=false;try{const latest=await fetchJSON('./news.json');if(!Array.isArray(latest.categories))throw Error('Invalid data');latest.day=latest.day||String(latest.updated||'').slice(0,10);let archive=[];try{const a=await fetchJSON('./history.json');if(Array.isArray(a))archive=a;else archiveError=true}catch{archiveError=true}reports=[latest,...archive.filter(x=>x.day!==latest.day&&Array.isArray(x.categories))];const sel=$('days');sel.replaceChildren();reports.forEach((r,i)=>{const o=el('option',(i===0?'最新 · ':'')+(r.day||'未知日期'));o.value=String(i);sel.append(o)});current=latest;render()}catch{if(current){offline=true;render()}else $('notice').textContent='无法读取日报。请检查网络，或到 GitHub Actions 查看上次任务是否成功。'}finally{$('refresh').disabled=false}}
+$('query').addEventListener('input',render);$('days').addEventListener('change',()=>{current=reports[Number($('days').value)]||reports[0];render()});$('tabs').addEventListener('click',e=>{const m=e.target.dataset.mode;if(!m)return;mode=m;for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.mode===m));render()});$('refresh').addEventListener('click',load);window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').addEventListener('click',async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}});if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});load();
+</script></body></html>
