@@ -2,12 +2,12 @@
 
 const $ = id => document.getElementById(id);
 const categories = [
-  { key: 'campus', name: '学院通知', ids: [0, 1, 2, 3, 4] },
+  { key: 'campus', name: '学院通知', ids: [0, 1, 2, 3, 4], showCount: true },
   { key: 'exams', name: '考研升学', ids: [8] },
   { key: 'tech', name: '计算机动态', ids: [10] },
-  { key: 'jobs', name: '实习招聘', ids: [9] },
+  { key: 'jobs', name: '实习招聘', ids: [9], showCount: true },
   { key: 'events', name: '科技活动', ids: [6] },
-  { key: 'deals', name: '福利优惠', ids: [5] },
+  { key: 'deals', name: '福利优惠', ids: [5], showCount: true },
   { key: 'finance', name: '金融财经', ids: [7] }
 ];
 const fallbackNames = [
@@ -15,6 +15,10 @@ const fallbackNames = [
   '免费福利与省钱', '科技展与线下活动', '金融与财经', '考研与升学', '实习与就业', '计算机动态'
 ];
 const categoryOrder = [8, 10, 0, 1, 2, 3, 4, 9, 5, 7, 6];
+const homePreviews = {
+  discoveries: { limit: 8, minimum: { campus: 2 } },
+  opportunities: { limit: 10, minimum: { jobs: 4, campus: 1, deals: 2 } }
+};
 const storedKeys = { saved: 'radar-v2-saved', read: 'radar-v2-read' };
 const dateFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -239,7 +243,16 @@ function mountCategories() {
     const control = button(undefined, 'category-button');
     control.dataset.category = category.key;
     control.setAttribute('aria-pressed', 'false');
-    control.append(artImage(category.key, undefined, false), el('span', category.name));
+    const caption = el('span', undefined, 'category-caption');
+    caption.append(el('span', category.name));
+    if (category.showCount) {
+      const count = el('span', undefined, 'category-count');
+      count.id = 'category-count-' + category.key;
+      count.hidden = true;
+      control.setAttribute('aria-describedby', count.id);
+      caption.append(count);
+    }
+    control.append(artImage(category.key, undefined, false), caption);
     control.addEventListener('click', () => {
       categoryFilter = categoryFilter === category ? null : category;
       render();
@@ -260,15 +273,50 @@ function sectionShell(title, className, count) {
   return section;
 }
 
+function partitionPreview(rows, type) {
+  const preview = homePreviews[type];
+  if (!preview || rows.length <= preview.limit) return [rows, []];
+
+  const reserved = new Set();
+  for (const [key, minimum] of Object.entries(preview.minimum)) {
+    rows.filter(item => artKey(item.cat) === key).slice(0, minimum).forEach(item => reserved.add(item));
+  }
+
+  const visible = [];
+  const more = [];
+  let remaining = preview.limit - reserved.size;
+  for (const item of rows) {
+    if (reserved.has(item)) visible.push(item);
+    else if (remaining > 0) {
+      visible.push(item);
+      remaining--;
+    } else more.push(item);
+  }
+  return [visible, more];
+}
+
 function feedSection(title, rows, names, type, empty) {
   const section = sectionShell(title, type, rows.length);
   const panel = el('div', undefined, 'section-panel');
   if (rows.length) {
-    rows.forEach((item, i) => {
+    const [visible, more] = partitionPreview(rows, type);
+    const renderRow = (item, i) => {
       const style = type === 'discoveries' && i === 0 ? 'feature'
         : type === 'opportunities' || isOpportunity(item) ? 'opportunity' : 'compact';
-      panel.append(card(item, names, style));
-    });
+      return card(item, names, style);
+    };
+    visible.forEach((item, i) => panel.append(renderRow(item, i)));
+    if (more.length) {
+      const details = el('details', undefined, 'feed-more');
+      const summary = el('summary', '展开其余 ' + more.length + ' 条');
+      const extra = el('div');
+      more.forEach((item, i) => extra.append(renderRow(item, visible.length + i)));
+      details.addEventListener('toggle', () => {
+        summary.textContent = details.open ? '收起其余 ' + more.length + ' 条' : '展开其余 ' + more.length + ' 条';
+      });
+      details.append(summary, extra);
+      panel.append(details);
+    }
   } else {
     panel.append(el('p', empty, 'empty'));
   }
@@ -333,6 +381,12 @@ function render() {
   for (const control of $('categories').children) {
     control.setAttribute('aria-pressed', String(control.dataset.category === categoryFilter?.key));
   }
+  for (const category of categories) {
+    if (!category.showCount) continue;
+    const count = $('category-count-' + category.key);
+    count.textContent = all.filter(item => category.ids.includes(item.cat)).length + ' 条';
+    count.hidden = false;
+  }
   for (const control of $('tabs').querySelectorAll('button')) {
     control.setAttribute('aria-pressed', String(control.dataset.mode === mode));
   }
@@ -359,12 +413,12 @@ function render() {
         categoryOrder.indexOf(a.cat) - categoryOrder.indexOf(b.cat)
         || Number(b.priority === 'high') - Number(a.priority === 'high')
         || (b.published || '').localeCompare(a.published || '')
-      ).slice(0, 6);
+      );
       const opportunities = [...actions].sort((a, b) =>
         Number(a.cat === 6) - Number(b.cat === 6)
         || (a.deadline || a.event_date || '9999').localeCompare(b.deadline || b.event_date || '9999')
         || categoryOrder.indexOf(a.cat) - categoryOrder.indexOf(b.cat)
-      ).slice(0, 6);
+      );
       const board = el('div', undefined, 'frontpage');
       const discoverySection = feedSection(current.day === day ? '今天新发现' : '本期新发现', discovery, names, 'discoveries', '本期暂无新资讯。');
       const opportunitySection = feedSection('可以报名或投递', opportunities, names, 'opportunities', '本期暂无已确认可参与的机会。');
