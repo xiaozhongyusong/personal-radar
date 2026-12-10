@@ -420,8 +420,9 @@ def assets():
         (site/f'icon-{n}.png').write_bytes(png)
     (site/'sw.js').write_text(SW,encoding='utf-8')
 
-SW = r"""const CACHE='radar-v2-shell-1';
-const SHELL=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png','./news.json','./history.json'];
+SW = r"""const CACHE='radar-v2-shell-2';
+const ART=['radar-hero','campus','exams','tech','jobs','events','deals','finance','radar'];
+const SHELL=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png','./news.json','./history.json','./assets/radar.css','./assets/radar.js',...ART.map(name=>'./assets/'+name+'.jpg')];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('radar-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin||!u.href.startsWith(self.registration.scope))return;e.respondWith((async()=>{const c=await caches.open(CACHE);try{const r=await fetch(e.request);if(!r.ok)throw Error('network response');await c.put(e.request,r.clone());return r}catch{const old=await c.match(e.request)||(e.request.mode==='navigate'?await c.match('./'):undefined);if(!old)return new Response('Offline',{status:503});if(u.pathname.endsWith('.json')){const headers=new Headers(old.headers);headers.set('X-Radar-Offline','1');return new Response(await old.arrayBuffer(),{status:old.status,headers})}return old}})())});"""

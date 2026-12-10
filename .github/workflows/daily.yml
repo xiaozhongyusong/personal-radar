@@ -44,6 +44,7 @@ jobs:
         if: steps.daily.outputs.generate == 'true'
         run: |
           cp index.html site/
+          cp -R assets site/
           python3 update.py --assets-only
       - name: Save daily history
         if: steps.daily.outputs.generate == 'true'
