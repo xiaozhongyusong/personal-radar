@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+/site/
+/android/build/
+
+*.apk
+*.apk.idsig
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
