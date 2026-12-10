@@ -110,9 +110,24 @@ const isCurrent = (item, day) => (!item.deadline || item.deadline >= day)
   && (item.kind !== 'opportunity' || !item.event_date || item.event_date >= day);
 const isOpportunity = item => item.kind === 'opportunity' || (!item.kind && !!item.deadline);
 const canAct = item => item.eligibility === 'eligible' && isOpportunity(item);
+const isInternship = item => item.cat === 9;
+const fitScore = item => Number.isInteger(item.fit_score) && item.fit_score > 0 ? item.fit_score : 0;
+const fitTags = item => isInternship(item) && Array.isArray(item.fit_tags)
+  ? item.fit_tags.filter(tag => typeof tag === 'string' && tag.trim()) : [];
+const opportunityDate = item => item.deadline || item.event_date || '9999';
+
+function rankInternships(rows) {
+  const jobs = rows.filter(isInternship);
+  if (!jobs.some(fitScore)) return rows;
+  jobs.sort((a, b) =>
+    fitScore(b) - fitScore(a) || opportunityDate(a).localeCompare(opportunityDate(b))
+  );
+  let next = 0;
+  return rows.map(item => isInternship(item) ? jobs[next++] : item);
+}
 
 function itemTitle(item) {
-  return item.cat === 9 && item.city ? item.event || item.title : item.title || item.event;
+  return isInternship(item) && item.city ? item.event || item.title : item.title || item.event;
 }
 
 function itemMeta(item, names, feature) {
@@ -138,7 +153,7 @@ function itemFacts(item) {
   if (item.event_date) facts.append(fact('calendar', '活动 ' + item.event_date));
   if (item.city) facts.append(fact('pin', item.city));
   if (isOpportunity(item) && item.eligibility === 'eligible') {
-    facts.append(fact('check', item.cat === 9 ? '本科可投' : '资格明确'));
+    facts.append(fact('check', isInternship(item) ? '接受本科' : '资格明确'));
   }
   if (isOpportunity(item) && item.eligibility === 'unknown') {
     facts.append(fact('check', '资格待核实', 'fact-warning'));
@@ -146,6 +161,7 @@ function itemFacts(item) {
   if ([item.deadline, item.event_date].some(day => day && day < today())) {
     facts.append(el('span', '日期已过', 'fact fact-warning'));
   }
+  for (const tag of fitTags(item).slice(0, 3)) facts.append(el('span', tag, 'fact fact-fit'));
   return facts;
 }
 
@@ -230,7 +246,7 @@ function card(item, names, style = 'compact') {
   if (item.summary) body.append(el('p', item.summary, 'item-summary'));
   if (style === 'feature' && meta.childElementCount) body.append(meta);
   if (style !== 'opportunity' && facts.childElementCount) body.append(facts);
-  if (item.cat === 9 && item.city) body.append(el('p', item.duration_evidence || '实习时长待核实', 'item-detail'));
+  if (isInternship(item) && item.city) body.append(el('p', item.duration_evidence || '实习时长待核实', 'item-detail'));
   if (item.date_evidence) body.append(evidence('日期依据', item.date_evidence));
   if (item.eligibility_evidence) body.append(evidence('资格依据', item.eligibility_evidence));
   if (item.action) body.append(el('p', '建议 · ' + item.action, 'item-detail'));
@@ -398,8 +414,9 @@ function render() {
   if (categoryFilter) rows = rows.filter(item => categoryFilter.ids.includes(item.cat));
   const query = $('query').value.trim().toLowerCase();
   if (query) rows = rows.filter(item => [
-    item.title, item.event, item.summary, item.source, item.city, names[item.cat]
+    item.title, item.event, item.summary, item.source, item.city, names[item.cat], ...fitTags(item)
   ].join(' ').toLowerCase().includes(query));
+  if (mode !== 'saved') rows = rankInternships(rows);
 
   const content = $('content');
   content.replaceChildren();
@@ -414,11 +431,11 @@ function render() {
         || Number(b.priority === 'high') - Number(a.priority === 'high')
         || (b.published || '').localeCompare(a.published || '')
       );
-      const opportunities = [...actions].sort((a, b) =>
+      const opportunities = rankInternships([...actions].sort((a, b) =>
         Number(a.cat === 6) - Number(b.cat === 6)
-        || (a.deadline || a.event_date || '9999').localeCompare(b.deadline || b.event_date || '9999')
+        || opportunityDate(a).localeCompare(opportunityDate(b))
         || categoryOrder.indexOf(a.cat) - categoryOrder.indexOf(b.cat)
-      );
+      ));
       const board = el('div', undefined, 'frontpage');
       const discoverySection = feedSection(current.day === day ? '今天新发现' : '本期新发现', discovery, names, 'discoveries', '本期暂无新资讯。');
       const opportunitySection = feedSection('可以报名或投递', opportunities, names, 'opportunities', '本期暂无已确认可参与的机会。');
