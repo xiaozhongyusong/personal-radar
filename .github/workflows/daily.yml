@@ -1,7 +1,10 @@
 name: Daily Personal Radar
 on:
   schedule:
-    - cron: '7 1 * * *'
+    - cron: '7 9 * * *'
+      timezone: Asia/Shanghai
+    - cron: '37 9 * * *'
+      timezone: Asia/Shanghai
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,17 +18,35 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+    outputs:
+      generate: ${{ steps.daily.outputs.generate }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Check whether today's complete report is already online
+        id: daily
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          report_url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/news.json"
+          if [[ "$EVENT_NAME" == schedule ]] && python3 update.py --published-today "$report_url"; then
+            echo 'generate=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'generate=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Search and filter daily news
+        if: steps.daily.outputs.generate == 'true'
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: python3 update.py
       - name: Prepare website and PWA assets
+        if: steps.daily.outputs.generate == 'true'
         run: |
           cp index.html site/
           python3 update.py --assets-only
       - name: Save daily history
+        if: steps.daily.outputs.generate == 'true'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -35,11 +56,13 @@ jobs:
             git push origin HEAD:main
           fi
       - name: Upload website
+        if: steps.daily.outputs.generate == 'true'
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
   deploy:
     needs: update
+    if: needs.update.outputs.generate == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
