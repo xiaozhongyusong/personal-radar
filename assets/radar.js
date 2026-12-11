@@ -353,6 +353,10 @@ function catalogue(rows, names) {
     if (status?.failed) summary.append(el('span', '检索不完整'));
     group.append(summary);
     if (status) group.append(el('p', '搜索 ' + status.ok + '/' + status.planned + ' 成功 · 原始结果 ' + status.raw + ' 条', 'group-stat'));
+    for (const site of status?.websites || []) {
+      const state = site.state === 'ok' ? '读取到文章 ' + site.articles + ' 篇' : site.state === 'no_articles' ? '未取得有效文章（不代表没有更新）' : '访问失败';
+      group.append(el('p', site.host + ' · ' + (site.method === 'deepseek_fetch' ? 'DeepSeek 网页读取' : '官网直读') + ' · ' + state, 'group-stat'));
+    }
     if (!list.length) group.append(el('p', status?.ok === 0 ? '检索未成功，可以查看历史日报。' : '暂无其他情报。', 'empty'));
     list.forEach(item => group.append(card(item, names, isOpportunity(item) ? 'opportunity' : 'compact')));
     grid.append(group);
