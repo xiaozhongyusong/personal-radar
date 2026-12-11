@@ -6,6 +6,12 @@ on:
     - cron: '37 9 * * *'
       timezone: Asia/Shanghai
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'update.py'
+      - '.github/workflows/daily.yml'
+      - 'assets/radar.js'
 permissions:
   contents: read
 concurrency:
