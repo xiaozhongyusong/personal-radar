@@ -15,94 +15,43 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Compare one public college homepage with university homepage
-        run: |
-          python3 - <<'PY'
-          import urllib.request, urllib.error, time, re, json
-          from html.parser import HTMLParser
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args,**kwargs):
-                  return None
-          class Page(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.links=0
-                  self.scripts=0
-              def handle_starttag(self,tag,attrs):
-                  if tag=='a' and dict(attrs).get('href'): self.links+=1
-                  if tag=='script': self.scripts+=1
-          opener=urllib.request.build_opener(NoRedirect())
-          for url in ('https://www.ahu.edu.cn/','https://sjc.ahu.edu.cn/'):
-              start=time.monotonic()
-              result={'url':url}
-              req=urllib.request.Request(url,headers={'User-Agent':'PersonalRadar/2.7 (public university notices)','Accept':'text/html,application/xhtml+xml'})
-              try:
-                  try:
-                      response=opener.open(req,timeout=12)
-                  except urllib.error.HTTPError as e:
-                      response=e
-                  with response:
-                      result['status']=response.code
-                      result['headers']={k:response.headers.get(k) for k in ('Server','Content-Type','Via','Retry-After') if response.headers.get(k)}
-                      result['set_cookie_present']=bool(response.headers.get('Set-Cookie'))
-                      raw=response.read(65536)
-                  body=raw.decode('utf-8',errors='replace')
-                  if '\ufffd' in body: body=raw.decode('gb18030',errors='replace')
-                  p=Page()
-                  try: p.feed(body)
-                  except ValueError: pass
-                  result['sample_bytes']=len(raw)
-                  result['links_in_sample']=p.links
-                  result['scripts_in_sample']=p.scripts
-                  indicators={
-                      'access_denied':r'访问受限|拒绝访问|access denied|request blocked|禁止访问',
-                      'precondition_failed':r'precondition failed|前置条件',
-                      'security_verification':r'安全验证|人机验证|验证码|captcha|challenge|security verification',
-                      'firewall':r'防火墙|web application firewall|\bwaf\b',
-                      'login':r'请先登录|login required',
-                      'campus_content':r'安徽大学|新闻传播学院|通知公告',
-                  }
-                  result['indicators']=[k for k,v in indicators.items() if re.search(v,body,re.I)]
-              except (urllib.error.URLError,OSError,ValueError) as e:
-                  result['error_type']=type(e).__name__
-                  if isinstance(e,urllib.error.URLError): result['reason_type']=type(e.reason).__name__
-              result['seconds']=round(time.monotonic()-start,2)
-              print(json.dumps(result,ensure_ascii=False),flush=True)
-          PY
-
       - name: Install standard Chromium diagnostic tools
         run: |
           python3 -m pip install 'playwright==1.52.0'
           python3 -m playwright install --with-deps chromium
-      - name: Single browser navigation (no challenge execution)
+      - name: JavaScript-enabled normal browser rendering, stop on denied response
         run: |
           python3 - <<'PY'
           import json
           from playwright.sync_api import sync_playwright, Error
-          url='https://sjc.ahu.edu.cn/'
           with sync_playwright() as p:
               browser=p.chromium.launch(headless=True)
-              context=browser.new_context(java_script_enabled=False,accept_downloads=False,service_workers='block')
-              page=context.new_page()
-              def limit(route):
-                  if route.request.is_navigation_request() and route.request.url==url and route.request.redirected_from is None:
-                      route.continue_()
-                  else:
-                      route.abort()
-              page.route('**/*',limit)
-              result={'browser':'standard Chromium','javascript':False,'url':url}
-              try:
-                  response=page.goto(url,wait_until='domcontentloaded',timeout=15000)
-                  result['status']=response.status if response else None
-                  if response and response.status==200:
-                      result['links']=page.locator('a[href]').count()
-                      result['title']=page.title()[:120]
-                  else:
-                      result['note']='Non-200: stop, no retries or validation execution'
-              except Error as e:
-                  result['error_type']=type(e).__name__
-              finally:
-                  print('BROWSER_DIAGNOSTIC '+json.dumps(result,ensure_ascii=False),flush=True)
-                  context.close()
-                  browser.close()
+              for url in ('https://www.ahu.edu.cn/','https://sjc.ahu.edu.cn/'):
+                  context=browser.new_context(java_script_enabled=True,accept_downloads=False,service_workers='block')
+                  page=context.new_page()
+                  result={'browser':'standard Chromium','javascript':True,'url':url,'document_statuses':[]}
+                  cdp=context.new_cdp_session(page)
+                  def inspect_document(event):
+                      status=event.get('responseStatusCode')
+                      result['document_statuses'].append(status)
+                      if status is not None and status==200:
+                          cdp.send('Fetch.continueResponse',{'requestId':event['requestId']})
+                      else:
+                          result['note']='Non-200 document: stopped before executing response scripts'
+                          cdp.send('Fetch.failRequest',{'requestId':event['requestId'],'errorReason':'Aborted'})
+                  cdp.on('Fetch.requestPaused',inspect_document)
+                  cdp.send('Fetch.enable',{'patterns':[{'resourceType':'Document','requestStage':'Response'}]})
+                  try:
+                      response=page.goto(url,wait_until='load',timeout=25000)
+                      result['status']=response.status if response else None
+                      if response and response.status==200:
+                          result['links']=page.locator('a[href]').count()
+                          result['title']=page.title()[:100]
+                          result['javascript_runtime']=page.evaluate('typeof document.querySelector === "function"')
+                  except Error as e:
+                      result['error_type']=type(e).__name__
+                  finally:
+                      print('BROWSER_DIAGNOSTIC '+json.dumps(result,ensure_ascii=False),flush=True)
+                      context.close()
+              browser.close()
           PY
