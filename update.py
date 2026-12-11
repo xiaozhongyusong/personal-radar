@@ -330,6 +330,7 @@ def campus_scan(site):
     if not links:
         links,body=campus_fetch(home,host); mode='deepseek_fetch'
     sections=[]; articles={}
+    if host=='www.ahu.edu.cn': sections.append('https://www.ahu.edu.cn/15129/list1.htm')
     def harvest(base,anchors):
         for link,title in anchors:
             url=campus_url(base,link,host)
@@ -337,7 +338,7 @@ def campus_scan(site):
             if not url or not title: continue
             if re.search(r'(?:/page\.htm$|/info/|/article/|/content/)',path,re.I) and len(title)>=9:
                 articles.setdefault(url,title)
-            elif re.search(r'通知公告|学院新闻|新闻动态|学术活动|学术报告|学生工作|就业信息|招聘信息|校园动态',title) and len(title)<=22:
+            elif re.search(r'通知公告|学院新闻|新闻动态|新闻资讯|学术活动|学术报告|学生工作|就业信息|招聘信息|校园动态|通知|公告|讲座',title) and len(title)<=22:
                 if url not in sections: sections.append(url)
     harvest(home,links)
     for url in sections[:2]:
@@ -347,15 +348,23 @@ def campus_scan(site):
         harvest(url,more)
     found=[]
     # Preserve a bounded workload; all requests are to public allowlisted school hosts.
-    for url,title in list(articles.items())[:6 if cat<4 else 4]:
+    def article_order(entry):
+        match=re.search(r'/(20\d{2})/(\d{2})(\d{2})/',urllib.parse.urlsplit(entry[0]).path)
+        return ''.join(match.groups()) if match else ''
+    fetch_budget=2 if cat<4 else 1
+    for url,title in sorted(articles.items(),key=article_order,reverse=True)[:8 if cat<4 else 4]:
         _,page=campus_direct(url,host)
+        if not page and fetch_budget:
+            fetch_budget-=1
+            _,page=campus_fetch(url,host)
+            if page: mode='deepseek_fetch' if mode=='deepseek_fetch' else 'mixed'
         if not page: continue
         pub=published_on_page(page)
         if pub and pub<(TODAY-timedelta(days=30)).isoformat(): continue
         found.append(dict(category=cat,title=title,url=url,key=url_key(url),
             published=pub,source=SOURCES[cat][0] if cat<4 else host,
             official=True,authority=3,rank=3,
-            evidence=page[:2600],categories=[cat],search_lane=None))
+            evidence=page[:4500],categories=[cat],search_lane=None))
     # Loading a homepage or login screen alone does not count as reading articles.
     state='ok' if found else 'no_articles' if articles or links else 'failed'
     return cat,host,mode,state,len(articles),found
