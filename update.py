@@ -26,7 +26,10 @@ NOW = datetime.now(TZ)
 TODAY = NOW.date()
 BASE = 'https://api.deepseek.com'
 HISTORY = Path('data/history.json')
-ALGORITHM_VERSION = '2.7'
+ALGORITHM_VERSION = '3.0'
+REVIEW_POLICY = 'adult-student-3.0-v1'
+METRICS = {}
+REVIEW_CACHE = {}
 BENEFITS = 5
 EXHIBITIONS = 6
 INTERNSHIPS = 9
@@ -308,7 +311,7 @@ def campus_direct(url,host,diagnostics=None):
             note('read_'+type(e).__name__); return [],''
     return [],''
 
-def campus_fetch(url,host,diagnostics=None):
+def campus_fetch(url,host,diagnostics=None,preserve_lines=False):
     if not campus_url(url,url,host): return [],''
     try:
         result=api('/v1/tools/fetch',{'url':url})
@@ -318,7 +321,7 @@ def campus_fetch(url,host,diagnostics=None):
             return [],''
         links=[(u,clean(t,180)) for t,u in re.findall(r'\[([^\]\n]+)\]\(([^)\s]+)\)',markdown[:120000])]
         if diagnostics is not None and not links: diagnostics.append('fetch_text_no_links' if markdown else 'fetch_empty')
-        return links,clean(markdown,30000)
+        return links,(markdown[:30000] if preserve_lines else clean(markdown,30000))
     except (APIError,RuntimeError) as e:
         if diagnostics is not None: diagnostics.append('fetch_http_'+str(e.code) if isinstance(e,APIError) else 'fetch_network_or_response')
         return [],''
@@ -333,17 +336,37 @@ def published_on_page(text):
         return day.isoformat() if day<=TODAY else ''
     except ValueError: return ''
 
+def campus_text_leads(body):
+    """Extract search hints, never treat linkless text as verified individual articles."""
+    body=body[:30000]
+    if re.search(r'访问受限|拒绝访问|安全验证|人机验证|请先登录|access denied|precondition failed|captcha|request blocked',body[:2000],re.I):
+        return []
+    leads=[]
+    topic=r'通知|公告|公示|招募|讲座|报告|报名|招聘|竞赛|奖学金|实习|活动|论坛'
+    date_token=r'20\d{2}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}(?:日)?'
+    for line in body.splitlines()[:500]:
+        line=clean(re.sub(r'^[#>*\-\s]+','',line),220)
+        if not 10<=len(line)<=140 or not re.search(topic,line): continue
+        if not re.search(date_token,line): continue
+        title=clean(re.sub(date_token,'',line).strip(' -｜|:：[]'),100)
+        if len(title)<8 or title in leads: continue
+        leads.append(title)
+        if len(leads)>=3: break
+    return leads
+
 def campus_scan(site):
     cat,host=site
     home='https://'+host+'/'
     diagnostics=[]
     links,body=campus_direct(home,host,diagnostics)
     mode='direct'
-    if not links and not any(x in diagnostics for x in ('http_401','http_403','redirect_outside_host')):
-        links,body=campus_direct('http://'+host+'/',host,diagnostics)
-        if links: home='http://'+host+'/'
-    if not links and not any(x in diagnostics for x in ('http_401','http_403','redirect_outside_host')):
-        links,body=campus_fetch(home,host,diagnostics); mode='deepseek_fetch'
+    # Never repeat denied direct requests using a different scheme. Search indexed public material instead.
+    denied=('http_401','http_403','http_412','http_429','redirect_outside_host')
+    if not links and not any(x in diagnostics for x in denied):
+        links,body=campus_fetch(home,host,diagnostics,preserve_lines=True); mode='deepseek_fetch'
+    if any(x in diagnostics for x in denied):
+        return cat,host,mode,'failed',0,[],diagnostics+['direct_stopped'],[]
+    text_leads=campus_text_leads(body) if not links else []
     sections=[]; articles={}
     if host=='www.ahu.edu.cn': sections.append('https://www.ahu.edu.cn/15129/list1.htm')
     def harvest(base,anchors):
@@ -357,7 +380,8 @@ def campus_scan(site):
                 if url not in sections: sections.append(url)
     harvest(home,links)
     for url in sections[:2]:
-        more,_=campus_direct(url,host)
+        more,_=campus_direct(url,host,diagnostics)
+        if any(x in diagnostics for x in denied): break
         # Limit paid fallback to one listing per source.
         if not more and url==sections[0]: more,_=campus_fetch(url,host)
         harvest(url,more)
@@ -368,7 +392,9 @@ def campus_scan(site):
         return ''.join(match.groups()) if match else ''
     fetch_budget=2 if cat<4 else 1
     for url,title in sorted(articles.items(),key=article_order,reverse=True)[:8 if cat<4 else 4]:
-        _,page=campus_direct(url,host)
+        if any(x in diagnostics for x in denied): break
+        _,page=campus_direct(url,host,diagnostics)
+        if any(x in diagnostics for x in denied): break
         if not page and fetch_budget:
             fetch_budget-=1
             _,page=campus_fetch(url,host)
@@ -382,7 +408,7 @@ def campus_scan(site):
             evidence=page[:4500],categories=[cat],search_lane=None))
     # Loading a homepage or login screen alone does not count as reading articles.
     state='ok' if found else 'no_articles' if articles or links or body else 'failed'
-    return cat,host,mode,state,len(articles),found,diagnostics
+    return cat,host,mode,state,len(articles),found,diagnostics,text_leads
 
 def followup_tasks(rows,status,seen):
     # Fast adaptive second round: deterministic coverage scoring, not another serial LLM call.
@@ -398,7 +424,11 @@ def followup_tasks(rows,status,seen):
             tasks.append((cat,q)); seen.add((cat,q))
     for cat in sorted(range(4),key=gap)[:2]:
         if gap(cat)<12 or not any(w['state']=='ok' for w in status[cat]['websites']):
-            add(cat,f'安徽大学 {SOURCES[cat][0]} 近期 官网 通知 学术报告 学生 招募 {NOW:%Y年%m月}')
+            hints=[t for w in status[cat]['websites'] for t in w.get('text_leads',[])]
+            if hints:
+                add(cat,clean(f'安徽大学 {SOURCES[cat][0]} {hints[0]}',120))
+            else:
+                add(cat,f'安徽大学 {SOURCES[cat][0]} 近期 官网 通知 学术报告 学生 招募 {NOW:%Y年%m月}')
     # Two recruitment lanes use employer postings and explicitly seek current internships.
     if gap(INTERNSHIPS)<50:
         add(INTERNSHIPS,f'合肥 上海 在校本科 实习 招聘 新媒体 数据分析 金融科技 {NOW:%Y年%m月} 官网 投递')
@@ -418,8 +448,8 @@ def collect():
         futures=[pool.submit(campus_scan,site) for site in CAMPUS_SITES]
         run_search_round(tasks,rows,status)
         for f in as_completed(futures):
-            cat,host,mode,state,links,found,diagnostics=f.result()
-            status[cat]['websites'].append({'host':host,'method':mode,'state':state,'links':links,'articles':len(found),'diagnostics':diagnostics})
+            cat,host,mode,state,links,found,diagnostics,text_leads=f.result()
+            status[cat]['websites'].append({'host':host,'method':mode,'state':state,'links':links,'articles':len(found),'diagnostics':diagnostics,'text_leads':text_leads})
             rows.extend(found)
             print('Campus website:',host,mode,state,'links',links,'articles',len(found),'diagnostics',diagnostics)
     if not any(x['ok'] for x in status) and not rows:
@@ -444,6 +474,8 @@ def collect():
                 status[r['category']]['fetch_ok']=status[r['category']].get('fetch_ok',0)+1
             else:
                 status[r['category']]['fetch_failed']=status[r['category']].get('fetch_failed',0)+1
+    METRICS['raw_valid']=len(rows)
+    METRICS['enrichment_requests']=len(targets)
     return shortlist(rows),status
 
 def number(value,default=0):
@@ -452,7 +484,18 @@ def number(value,default=0):
 def candidate_rank(r):
     # Dates are source metadata; unknown dates remain eligible, but do not get freshness credit.
     age=(TODAY-date.fromisoformat(r['published'])).days if r['published'] else 365
-    return (max(0,30-age),r['official'],number(r['authority'],-1),number(r['rank']),len(r['evidence']),r['key'])
+    window=14 if r['category'] in (INTERNSHIPS,7,TECH_NEWS) else 30
+    fresh=max(0,min(100,100*(1-age/window)))
+    trust=100 if r['official'] else max(25,min(90,45+10*number(r['authority'],0)))
+    relevant=50
+    if r['category']<5:
+        relevant=100 if re.search(r'通知|报名|招募|竞赛|讲座|报告|公示|招聘|奖学金',r['title']) else 65
+    elif r['category']==INTERNSHIPS:
+        relevant=100 if re.search(r'实习|intern',r['title'],re.I) else 20
+    evidence=min(100,len(r['evidence'])/10)
+    rank=max(0,min(100,number(r['rank'],0)*100/3))
+    score=.35*fresh+.30*trust+.20*relevant+.10*evidence+.05*rank
+    return (score,trust,fresh,r['key'])
 
 def shortlist(rows):
     # Cluster before quotas, preserve all categories discovered for the event.
@@ -587,6 +630,11 @@ def internship_fit(title, evidence, duty_quote, eligibility_quote):
 def internship_rank(row):
     return (row['eligibility']=='eligible',row.get('fit_score', 0), *final_rank(row))
 
+def review_key(r):
+    # Cache only an exact evidence version, not a merely similar headline.
+    raw=json.dumps([REVIEW_POLICY,MODEL,r['category'],r['categories'],r['key'],r['title'],r['published'],r['evidence']],ensure_ascii=False,separators=(',',':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
 def select(candidates, history):
     if not candidates: return [[] for _ in SOURCES]
     prior=[]; prev_ids=set()
@@ -603,7 +651,22 @@ def select(candidates, history):
             history_jobs[r['city'],norm(r['event'])].append(r)
     # Divide the editorial task by subject; small contexts run concurrently.
     partitions=((0,1,2,3,4),(5,6),(7,8,10),(9,))
-    batches=[[r for r in candidates if r['category'] in cats] for cats in partitions]
+    previous={}
+    for day in history:
+        if day.get('algorithm_version')!=ALGORITHM_VERSION or day.get('day','')<(TODAY-timedelta(days=2)).isoformat(): continue
+        for key,value in day.get('review_cache',{}).items():
+            if isinstance(value,dict): previous.setdefault(key,value)
+    cached=[]; fresh=[]
+    for r in candidates:
+        key=review_key(r)
+        old=previous.get(key)
+        if old is not None:
+            cached.append(dict(old,id=r['id']))
+        else: fresh.append(r)
+    batches=[[r for r in fresh if r['category'] in cats] for cats in partitions]
+    METRICS['cache_hits']=len(cached)
+    METRICS['ai_candidates']=len(fresh)
+    METRICS['ai_batches']=sum(bool(batch) for batch in batches)
     def model_batch(batch):
         if not batch: return []
         payload={'today':TODAY.isoformat(),'categories':[n for n,_ in SOURCES],
@@ -624,8 +687,8 @@ def select(candidates, history):
             except (KeyError,IndexError,TypeError,ValueError): pass
         raise RuntimeError('AI batch output invalid; previous site preserved')
     with ThreadPoolExecutor(max_workers=4) as pool:
-        parsed=[x for batch in pool.map(model_batch,batches) for x in batch]
-    print('AI selected before validation:',len(parsed),'from',len(candidates),'candidates')
+        parsed=cached+[x for batch in pool.map(model_batch,batches) for x in batch]
+    print('Review cache:',len(cached),'new AI candidates:',len(fresh),'selected before validation:',len(parsed))
     groups=[[] for _ in SOURCES]; used=set(); events=TextIndex(); identities=set(); pending=[]
     job_events=defaultdict(list)
     valid_items = 0
@@ -696,6 +759,8 @@ def select(candidates, history):
         if cat==INTERNSHIPS:
             item['fit_score'],item['fit_tags']=internship_fit(r['title'],r['evidence'],x.get('fit_evidence'),eligibility_quote)
         pending.append((cat,idx,item))
+        # Store only positive reviews that passed current hard validation; always validate again on reuse.
+        REVIEW_CACHE[review_key(r)]={k:v for k,v in x.items() if k in ('category','kind','event','summary','priority','eligibility','eligibility_evidence','deadline','deadline_evidence','event_date','event_date_evidence','date_evidence','city','location_evidence','duration_evidence','fit_evidence','action') and isinstance(v,(str,int))}
     # Rank by actionable deadlines and eligibility, not arbitrary model output order.
     pending.sort(key=lambda x: final_rank(x[2]),reverse=True)
     # Prioritize study fit inside internship slots without reordering other sections.
@@ -753,14 +818,21 @@ def main():
     assert minor_only('活动面向7—14岁青少年') and minor_only('活动预告','活动对象：12至14岁学生')
     assert not minor_only('成人开放日','活动对象：18至65岁公众')
     assert not minor_only('大学生志愿者招募','服务对象：7—14岁儿童')
+    assert campus_text_leads('访问受限\n2026-12-11 学院学术报告通知')==[]
+    assert campus_text_leads('2026-12-11 学院举办研究生学术报告通知')
+    assert not campus_text_leads('首页 新闻动态 通知公告 学院简介')
     candidates,status=collect()
     collected=time.perf_counter()
     groups=select(candidates,history)
     print('Timing seconds: collect',round(collected-started,2),'select',round(time.perf_counter()-collected,2))
     report={'schema':2,'day':TODAY.isoformat(),'updated':NOW.strftime('%Y-%m-%d %H:%M')+' 北京时间','categories':groups,'names':[n for n,_ in SOURCES],'status':status,'search_count':sum(s['planned'] for s in status),'candidate_count':len(candidates),'algorithm_version':ALGORITHM_VERSION}
+    report['metrics']=dict(METRICS,collect_seconds=round(collected-started,2),review_seconds=round(time.perf_counter()-collected,2))
+    report['review_cache']=REVIEW_CACHE
     # Keep last 30 calendar days; retain old snapshot if a search/model failure aborts before here.
     cutoff=(TODAY-timedelta(days=29)).isoformat()
-    archive=[report]+[d for d in history if cutoff<=d.get('day','')<TODAY.isoformat()]
+    archive=[report]+[dict(d) for d in history if cutoff<=d.get('day','')<TODAY.isoformat()]
+    for old in archive[1:]:
+        if old.get('day','')<(TODAY-timedelta(days=2)).isoformat(): old.pop('review_cache',None)
     write_json(HISTORY,archive)
     Path('site').mkdir(exist_ok=True)
     write_json('site/news.json',report); write_json('site/history.json',archive)
